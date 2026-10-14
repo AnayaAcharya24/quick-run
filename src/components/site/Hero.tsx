@@ -1,247 +1,352 @@
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { SplitText } from "gsap/SplitText";
-import { ArrowLeft, ArrowRight } from "lucide-react";
-import heroSports from "@/assets/hero-sports.png";
-import heroArts from "@/assets/hero-arts.png";
-import heroCulture from "@/assets/hero-culture.png";
+import { ArrowRight } from "lucide-react";
+import { HERO_SLIDES as SL } from "./hero/hero.config";
+import "./hero/hero.css";
 
-// Memoized + innerHTML so React never re-renders or reconciles the SplitText-owned chars.
-const HeadlineLine = memo(function HeadlineLine({ text, accent }: { text: string; accent: boolean }) {
-  return <span data-line className={`block ${accent ? "text-primary" : ""}`} dangerouslySetInnerHTML={{ __html: text }} />;
-});
+const N = SL.length;
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const E3 = (t: number) => 1 - Math.pow(1 - t, 3);
+const SS = (t: number) => t * t * (3 - 2 * t);
+const f2 = (n: number) => n.toFixed(1);
 
-const slides = [
-  { kicker: "Sports × Gaming", lines: ["Find your next", "challenge."], tag: "Where every move matters.", text: "From stadiums to gaming arenas, discover competitions, tournaments and experiences across India.", cta: "Explore sports", to: "/sports", img: heroSports, alt: "Indian sprinter in red India kit in a full running stride" },
-  { kicker: "Arts × Events", lines: ["Find your next", "experience."], tag: "Where ideas become experiences.", text: "Discover performances, artists, live events and experiences happening across India.", cta: "Explore events", to: "/events", img: heroArts, alt: "Dancer mid-leap in flowing red fabric holding a microphone" },
-  { kicker: "Culture × Festivals", lines: ["Experience", "India."], tag: "Discover the stories that bring India to life.", text: "Discover festivals, traditions, cultural experiences and unforgettable moments near you.", cta: "Discover culture", to: "/culture", img: heroCulture, alt: "Kathakali performer in red and gold costume" },
-] as const;
+function trackLines() {
+  const l: ReactNode[] = [];
+  for (let bx = -1200; bx <= 2800; bx += 400) l.push(<line key={bx} x1="800" y1="330" x2={f2(800 + (bx - 800) * (670 / 570))} y2="1000" />);
+  const b: ReactNode[] = [];
+  for (let k = 1; k <= 7; k++) {
+    const y = 330 + 600 * Math.pow(k / 7, 2);
+    b.push(<line key={k} x1="-200" y1={f2(y)} x2="1800" y2={f2(y)} />);
+  }
+  return (
+    <>
+      <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="sacHeroLf" gradientUnits="userSpaceOnUse" x1="0" y1="330" x2="0" y2="900">
+            <stop offset="0" stopColor="#fff" stopOpacity="0" />
+            <stop offset="1" stopColor="#fff" stopOpacity=".44" />
+          </linearGradient>
+        </defs>
+        <g stroke="url(#sacHeroLf)" strokeWidth="3">{l}</g>
+        <g stroke="url(#sacHeroLf)" strokeWidth="2">{b}</g>
+      </svg>
+      <div className="fl1" />
+    </>
+  );
+}
+function mandala() {
+  const p: ReactNode[] = [];
+  for (let k = 0; k < 16; k++) p.push(<ellipse key={`a${k}`} cx="50" cy="20" rx="4.4" ry="12" transform={`rotate(${k * 22.5} 50 50)`} fill="#f5d36b" fillOpacity=".085" />);
+  for (let k = 0; k < 16; k++) p.push(<ellipse key={`b${k}`} cx="50" cy="34" rx="2.8" ry="7.5" transform={`rotate(${k * 22.5 + 11.25} 50 50)`} fill="#f5d36b" fillOpacity=".11" />);
+  for (let k = 0; k < 32; k++) p.push(<circle key={`c${k}`} cx="50" cy="4.6" r=".9" transform={`rotate(${k * 11.25} 50 50)`} fill="#f5d36b" fillOpacity=".3" />);
+  return (
+    <div className="mdl">
+      <svg viewBox="0 0 100 100">{p}</svg>
+    </div>
+  );
+}
+const THEMES: (() => ReactNode)[] = [
+  trackLines,
+  () => (
+    <>
+      <div className="bm" style={{ left: "6vw" }} />
+      <div className="bm r" style={{ left: "72vw", animationDelay: "-3s" }} />
+      <div className="stg" style={{ bottom: "10svh", width: "min(54vw,72svh)", aspectRatio: "6/1" }} />
+    </>
+  ),
+  mandala,
+];
+
+const words = (s: string) =>
+  s.trim().split(" ").map((x, i, arr) => (
+    <span key={i}>
+      <span className="m">
+        <span className="wd">{x}</span>
+      </span>
+      {i < arr.length - 1 ? " " : ""}
+    </span>
+  ));
+
+type Layer = { bg: HTMLDivElement; th: HTMLDivElement; w: HTMLDivElement; sh: HTMLDivElement; fig: HTMLDivElement; gl: HTMLDivElement; f: HTMLImageElement; tl: HTMLDivElement; tr: HTMLDivElement; k: HTMLDivElement; wd: HTMLElement[] };
 
 export function Hero() {
-  const root = useRef<HTMLElement>(null);
-  const imgs = useRef<(HTMLDivElement | null)[]>([]);
-  const texts = useRef<(HTMLDivElement | null)[]>([]);
-  const headlineSplits = useRef<SplitText[]>([]);
-  const cur = useRef(0);
-  const tl = useRef<gsap.core.Timeline | null>(null);
-  const st = useRef<ScrollTrigger | null>(null);
-  const lock = useRef(false);
-  const reduced = useRef(false);
-  const [idx, setIdx] = useState(0);
-
-  const animateTo = (next: number) => {
-    if (next === cur.current) return;
-    const prev = cur.current;
-    cur.current = next;
-    setIdx(next);
-    tl.current?.progress(1).kill();
-    const outImg = imgs.current[prev];
-    const inImg = imgs.current[next];
-    const outT = texts.current[prev];
-    const inT = texts.current[next];
-    const inSplit = headlineSplits.current[next];
-    if (!outImg || !inImg || !outT || !inT || !inSplit) return;
-
-    if (reduced.current) {
-      gsap.set([outImg, outT], { autoAlpha: 0 });
-      gsap.set([inImg, inT], { autoAlpha: 1, x: 0, y: 0 });
-      gsap.set(inT.querySelectorAll("[data-line],[data-fade]"), { yPercent: 0, y: 0, autoAlpha: 1 });
-      gsap.set(inSplit.chars, { rotationZ: 0, opacity: 1 });
-      return;
-    }
-
-    const mobile = window.innerWidth < 768;
-    const R = mobile ? window.innerWidth * 0.22 : Math.min(window.innerWidth * 0.5, 820);
-    const D = window.innerHeight * (mobile ? 0.28 : 0.95);
-    const o = { p: 0 };
-    const n = { p: 0 };
-    const placeIn = () => {
-      const a = (1 - n.p) * (Math.PI / 2);
-      gsap.set(inImg, { x: R * Math.sin(a), y: -D * 0.3 * (1 - Math.cos(a)), scale: 0.9 + 0.1 * n.p, autoAlpha: Math.min(1, n.p * 2.2) });
-    };
-    const placeOut = () => {
-      const a = o.p * (Math.PI / 2);
-      gsap.set(outImg, { x: -R * 0.42 * (1 - Math.cos(a)), y: D * Math.sin(a), scale: 1 - 0.1 * o.p, autoAlpha: 1 - Math.max(0, (o.p - 0.55) / 0.45) });
-    };
-    placeIn();
-
-    // Text has no exit motion: the outgoing block is swapped out instantly; the only headline motion is Domino Fall.
-    gsap.set(inT.querySelectorAll("[data-line],[data-fade]"), { yPercent: 0, y: 0, autoAlpha: 1 });
-    const t = gsap.timeline();
-    t.set(outT, { autoAlpha: 0 }, 0.6)
-      .to(o, { p: 1, duration: 1.1, ease: "power2.inOut", onUpdate: placeOut }, 0.1)
-      .to(n, { p: 1, duration: 1.25, ease: "power3.out", onUpdate: placeIn }, 0.38)
-      .set(inT, { autoAlpha: 1 }, 0.6)
-      .fromTo(
-        inSplit.chars,
-        { rotationZ: -90, transformOrigin: "bottom left", opacity: 0 },
-        { rotationZ: 0, opacity: 1, stagger: 0.06, duration: 0.5, ease: "power3.out", immediateRender: true },
-        0.88,
-      );
-    tl.current = t;
+  const [active, setActive] = useState(0);
+  const [curtain, setCurtain] = useState(true);
+  const refs = useRef<Partial<Record<keyof Layer, HTMLElement>>[]>(SL.map(() => ({})));
+  const api = useRef<{ goTo: (i: number) => void; rel: (d: number) => void }>({ goTo: () => {}, rel: () => {} });
+  const set = (i: number, key: keyof Layer) => (el: HTMLElement | null) => {
+    if (el) refs.current[i][key] = el;
   };
 
-  const go = (dir: number) => {
-    const next = (cur.current + dir + slides.length) % slides.length;
-    const s = st.current;
-    if (s) {
-      lock.current = true;
-      const y = s.start + ((next + 0.5) / slides.length) * (s.end - s.start);
-      window.scrollTo({ top: y, behavior: "smooth" });
-      window.setTimeout(() => (lock.current = false), 1100);
-    }
-    animateTo(next);
-  };
-
-  useLayoutEffect(() => {
-    gsap.registerPlugin(ScrollTrigger, SplitText);
-    reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    // Split only the innerHTML-owned [data-line] spans so React never sees SplitText's nodes.
-    headlineSplits.current = texts.current.flatMap((text) => {
-      const lines = text?.querySelectorAll<HTMLElement>("[data-headline] [data-line]");
-      return lines && lines.length ? [SplitText.create(Array.from(lines), { type: "chars", charsClass: "inline-block" })] : [];
+  useEffect(() => {
+    const t = window.setTimeout(() => setCurtain(false), 2100);
+    // preload the other two figures
+    SL.slice(1).forEach((s) => {
+      const im = new Image();
+      im.src = s.img;
     });
-    const ctx = gsap.context(() => {
-      imgs.current.forEach((el, i) => gsap.set(el, { autoAlpha: i === 0 ? 1 : 0, x: 0, y: 0 }));
-      texts.current.forEach((el, i) => gsap.set(el, { autoAlpha: i === 0 ? 1 : 0 }));
-      if (!reduced.current) {
-        // intro
-        const firstText = texts.current[0];
-        const firstImage = imgs.current[0];
-        const firstSplit = headlineSplits.current[0];
-        if (firstText && firstImage && firstSplit) {
-          gsap.timeline()
-            .from(firstImage, { x: 160, y: -60, autoAlpha: 0, duration: 1.3, ease: "power3.out" }, 0)
-            .from(firstSplit.chars, { rotationZ: -90, transformOrigin: "bottom left", opacity: 0, stagger: 0.06, duration: 0.5, ease: "power3.out" }, 0.52);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    const L: Layer[] = refs.current.map((r) => ({ ...(r as Layer), wd: Array.from((r.tl as HTMLElement).querySelectorAll<HTMLElement>(".wd")) }));
+    const PER = matchMedia("(pointer:coarse)").matches ? 1.4 : 1;
+    const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
+    let vh = innerHeight, lw = innerWidth, settled = 0, touching = false, disp = 0, running = false, lastT = 0, cur = -1;
+    let idle: number | undefined, raf = 0, tw = 0, animating = false, coolUntil = 0;
+    let hist: { t: number; a: number }[] = [];
+    const target = () => clamp(scrollY / (PER * vh), 0, N - 1);
+    const show = (e: HTMLElement, on: boolean) => { e.style.visibility = on ? "visible" : "hidden"; };
+
+    function render(pos: number) {
+      const W = innerWidth, H = vh, m = W < 700 || W < vh ? 0.6 : 1, cx = W / 2, cy = H * 0.55, R = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy));
+      const v = L.map((_, i) => (i ? clamp((pos - (i - 1) - 0.04) / 0.7, 0, 1) : 1));
+      for (let i = 0; i < N; i++) {
+        const d = pos - i, ad = Math.abs(d), o = L[i], on = ad < 1, sg = d >= 0 ? 1 : -1;
+        const hide = i < N - 1 && v[i + 1] >= 1;
+        show(o.bg, !hide && v[i] > 0);
+        o.bg.style.clipPath = i === 0 || v[i] >= 1 ? "none" : `circle(${R * SS(v[i])}px at 50% 55%)`;
+        [o.th, o.w, o.sh, o.fig, o.tl, o.tr].forEach((e) => show(e, on));
+        o.tr.setAttribute("aria-hidden", String(Math.round(pos) !== i));
+        if (!on) continue;
+        o.th.style.opacity = String(1 - SS(clamp(ad / 0.85, 0, 1)));
+        o.th.style.transform = `translate3d(${-sg * W * 0.06 * E3(clamp(ad / 0.85, 0, 1))}px,0,0) scale(${1 + ad * 0.08})`;
+        o.w.style.opacity = String(1 - SS(clamp(ad / 0.9, 0, 1)));
+        o.w.style.transform = `translate3d(${-sg * W * 0.45 * E3(clamp(ad / 0.9, 0, 1))}px,0,0)`;
+        o.gl.style.opacity = String(1 - clamp(ad / 0.7, 0, 1));
+        o.gl.style.transform = `scale(${1 + ad * 0.18})`;
+        let x, y, sc, rt, op;
+        if (d < 0) {
+          const f = clamp((d + 0.6) / 0.6, 0, 1), e = E3(f);
+          x = (1 - e) * W * 0.09; y = (1 - e) * H * 0.1; sc = 0.88 + 0.12 * e; rt = (1 - e) * 4; op = clamp(f * 1.6, 0, 1);
+        } else {
+          const f = clamp(d / 0.45, 0, 1), e = SS(f);
+          x = -e * W * 0.12; y = -e * H * 0.08; sc = 1 - 0.1 * e; rt = -4 * e; op = 1 - f;
         }
-        st.current = ScrollTrigger.create({
-          trigger: root.current,
-          start: "top top",
-          end: "+=180%",
-          pin: true,
-          anticipatePin: 1,
-          onUpdate: (self) => {
-            if (lock.current) return;
-            const i = Math.min(slides.length - 1, Math.floor(self.progress * slides.length * 0.9999));
-            if (i !== cur.current) animateTo(i);
-          },
+        o.f.style.opacity = String(op);
+        o.f.style.transform = `translate3d(${x}px,${y}px,0) rotate(${rt}deg) scale(${sc})`;
+        o.sh.style.opacity = String(op);
+        o.sh.style.transform = `translate3d(${x}px,0,0)`;
+        const P = d < 0 ? clamp((d + 0.5) / 0.5, 0, 1) : clamp((0.5 - d) / 0.5, 0, 1), st = d > 0 ? -1 : 1;
+        o.wd.forEach((e, k) => {
+          const p = clamp((P - k * 0.07) / 0.58, 0, 1);
+          e.style.transform = `translate3d(0,${st * (1 - E3(p)) * 110}%,0)`;
+        });
+        o.k.style.opacity = String(P);
+        o.k.style.transform = `translate3d(0,${st * (1 - P) * 20 * m}px,0)`;
+        const pr = clamp(P * 1.5 - 0.5, 0, 1);
+        o.tr.style.opacity = String(pr);
+        o.tr.style.transform = `translate3d(0,${st * (1 - pr) * 44 * m}px,0)`;
+      }
+      const c = Math.round(pos);
+      if (c !== cur) {
+        cur = c;
+        setActive(c);
+        L.forEach((o, i) => {
+          o.fig.classList.toggle("on", i === c);
+          o.th.classList.toggle("on", i === c);
+          o.sh.classList.toggle("on", i === c);
         });
       }
-    }, root);
-    const onLoad = () => ScrollTrigger.refresh();
-    window.addEventListener("load", onLoad);
+    }
+    function loop(n: number) {
+      const dt = Math.min(0.05, (n - lastT) / 1000 || 0.016);
+      lastT = n;
+      const tg = target();
+      disp += (tg - disp) * (reduce ? 1 : 1 - Math.exp(-dt * 7));
+      if (Math.abs(tg - disp) < 0.0006) disp = tg;
+      render(reduce ? Math.round(disp) : disp);
+      if (disp !== tg) raf = requestAnimationFrame(loop);
+      else running = false;
+    }
+    function kick() {
+      if (!running) { running = true; lastT = performance.now(); raf = requestAnimationFrame(loop); }
+    }
+    const endY = () => (N - 1) * PER * vh;
+    function tweenTo(y: number) {
+      cancelAnimationFrame(tw);
+      const y0 = scrollY, dy = y - y0;
+      if (Math.abs(dy) < 2 || reduce) { scrollTo(0, y); animating = false; return; }
+      const dur = clamp(650 + (Math.abs(dy) / vh) * 350, 650, 1150), t0 = performance.now();
+      animating = true;
+      coolUntil = performance.now() + dur + 250;
+      const step = (n: number) => {
+        const t = clamp((n - t0) / dur, 0, 1), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        scrollTo(0, y0 + dy * e);
+        if (t < 1) tw = requestAnimationFrame(step);
+        else animating = false;
+      };
+      tw = requestAnimationFrame(step);
+    }
+    const goTo = (i: number) => { i = (i + N) % N; settled = i; tweenTo(i * PER * vh); };
+    function settle() {
+      if (touching || animating) return;
+      if (scrollY > endY() + 4) { settled = N - 1; return; }
+      const p = target(), d = p - settled, a = Math.abs(d);
+      let n = a < 0.05 ? settled : a < 1.18 ? settled + Math.sign(d) : Math.round(p);
+      n = clamp(n, 0, N - 1);
+      settled = n;
+      if (Math.abs(p - n) > 0.02) tweenTo(n * PER * vh);
+    }
+    const onScroll = () => { kick(); clearTimeout(idle); idle = window.setTimeout(settle, 120); };
+    const onScrollEnd = () => { clearTimeout(idle); settle(); };
+    const inHero = () => scrollY <= endY() + 4;
+    function step(dir: number) {
+      if (dir > 0 && settled < N - 1) { goTo(settled + 1); return true; }
+      if (dir < 0 && settled > 0) { goTo(settled - 1); return true; }
+      return false;
+    }
+    function newGesture(now: number, a: number) {
+      const last = hist[hist.length - 1];
+      hist.push({ t: now, a });
+      if (hist.length > 8) hist.shift();
+      if (!last || now - last.t > 220) return true;
+      const p = hist.slice(0, -1).slice(-4), avg = p.reduce((x, y) => x + y.a, 0) / p.length;
+      return a > avg * 1.7 + 8;
+    }
+    const onWheel = (e: WheelEvent) => {
+      if (reduce || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const a = Math.abs(e.deltaY);
+      if (a < 2) return;
+      const now = performance.now(), dir = Math.sign(e.deltaY);
+      if (!inHero()) { settled = N - 1; return; }
+      const fresh = newGesture(now, a);
+      if (animating || now < coolUntil || !fresh) { e.preventDefault(); return; }
+      if ((dir > 0 && settled >= N - 1) || (dir < 0 && settled <= 0)) return;
+      e.preventDefault();
+      step(dir);
+    };
+    let ty0 = 0, tx0 = 0, tdec = 0, thj = false;
+    const onTS = (e: TouchEvent) => { const t = e.touches[0]; ty0 = t.clientY; tx0 = t.clientX; tdec = 0; thj = false; touching = true; };
+    const onTM = (e: TouchEvent) => {
+      const t = e.touches[0], dy = t.clientY - ty0, dx = t.clientX - tx0;
+      if (!tdec) {
+        if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return;
+        tdec = 1;
+        thj = !reduce && inHero() && Math.abs(dy) > Math.abs(dx) && !((dy < 0 && settled >= N - 1) || (dy > 0 && settled <= 0));
+      }
+      if (thj && e.cancelable) e.preventDefault();
+    };
+    const onTE = (e: TouchEvent) => {
+      touching = false;
+      if (thj) {
+        thj = false;
+        const dy = (e.changedTouches[0] ? e.changedTouches[0].clientY : ty0) - ty0;
+        if (Math.abs(dy) > 40 && !animating && performance.now() >= coolUntil) step(dy < 0 ? 1 : -1);
+      } else { clearTimeout(idle); idle = window.setTimeout(settle, 120); }
+    };
+    const onResize = () => {
+      if (innerWidth === lw && Math.abs(innerHeight - vh) < 150) return;
+      lw = innerWidth; vh = innerHeight; render(disp);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key;
+      const tag = document.activeElement?.tagName ?? "";
+      if (/INPUT|TEXTAREA|SELECT/.test(tag) || !inHero()) return;
+      if (k === "ArrowLeft" || k === "ArrowRight") { goTo(Math.round(target()) + (k === "ArrowRight" ? 1 : -1)); return; }
+      if (["ArrowDown", "PageDown", "ArrowUp", "PageUp"].includes(k)) {
+        const dir = /Down/.test(k) ? 1 : -1;
+        if (animating || performance.now() < coolUntil) { e.preventDefault(); return; }
+        if (step(dir)) e.preventDefault();
+      }
+    };
+    api.current = { goTo, rel: (d) => goTo(Math.round(target()) + d) };
+
+    addEventListener("scroll", onScroll, { passive: true });
+    addEventListener("scrollend", onScrollEnd);
+    addEventListener("wheel", onWheel, { passive: false });
+    addEventListener("touchstart", onTS, { passive: true });
+    addEventListener("touchmove", onTM, { passive: false });
+    addEventListener("touchend", onTE, { passive: true });
+    addEventListener("touchcancel", onTE, { passive: true });
+    addEventListener("resize", onResize);
+    addEventListener("keydown", onKey);
+
+    settled = Math.round(target());
+    disp = target();
+    render(disp);
+
     return () => {
-      window.removeEventListener("load", onLoad);
-      tl.current?.kill();
-      ctx.revert();
-      headlineSplits.current.forEach((split) => split.revert());
-      headlineSplits.current = [];
+      removeEventListener("scroll", onScroll);
+      removeEventListener("scrollend", onScrollEnd);
+      removeEventListener("wheel", onWheel);
+      removeEventListener("touchstart", onTS);
+      removeEventListener("touchmove", onTM);
+      removeEventListener("touchend", onTE);
+      removeEventListener("touchcancel", onTE);
+      removeEventListener("resize", onResize);
+      removeEventListener("keydown", onKey);
+      clearTimeout(idle);
+      cancelAnimationFrame(raf);
+      cancelAnimationFrame(tw);
     };
   }, []);
 
-  return (
-    <>
-      <style>{`
-        @media (max-width: 639px) {
-          .athlete-spotlight {
-            --hero-glow: radial-gradient(60% 55% at 60% 55%, oklch(0.5 0.2 27 / 0.55), transparent 70%),
-              radial-gradient(30% 25% at 85% 20%, oklch(0.8 0.14 82 / 0.12), transparent 70%),
-              linear-gradient(180deg, oklch(0.12 0.006 60), oklch(0.17 0.01 40));
-          }
-        }
-      `}</style>
-      <section ref={root} className="athlete-spotlight grain relative h-[100svh] min-h-[620px] overflow-hidden bg-hero text-ink-foreground">
-        {/* desktop ambient (mobile ring lives inside the visual group) */}
-        <div aria-hidden className="pointer-events-none absolute right-[4%] top-[12%] hidden h-[70vmin] w-[70vmin] rounded-full border border-ink-border lg:block" />
-        <div aria-hidden className="pointer-events-none absolute right-[34%] top-[22%] hidden h-2 w-2 rounded-full bg-gold shadow-[0_0_24px_var(--color-gold)] lg:block" />
-        <p aria-hidden className="pointer-events-none absolute -bottom-[4vw] left-[-1vw] select-none font-display text-[34vw] leading-none text-ink-foreground/[0.035]">
-          0{idx + 1}
-        </p>
+  const hid = (i: number) => ({ visibility: i === 0 ? ("visible" as const) : ("hidden" as const) });
+  const s = SL[active];
 
-        {/* text */}
-        <div className="relative mx-auto flex h-full max-w-[1480px] flex-col px-5 pb-[calc(1rem_+_env(safe-area-inset-bottom))] pt-[72px] sm:pt-24 lg:static lg:pb-0 lg:px-8 lg:pt-24">
-          <div className="relative z-10 mt-6 min-h-[clamp(212px,58vw,250px)] sm:mt-8 sm:min-h-[330px] lg:mt-0 lg:min-h-0 lg:grid">
-            {slides.map((s, i) => (
-              <div
-                key={s.kicker}
-                ref={(el) => {
-                  texts.current[i] = el;
-                }}
-                className="absolute inset-x-0 top-0 max-w-[860px] lg:relative lg:[grid-area:1/1]"
-                style={{ visibility: i === 0 ? "visible" : "hidden" }}
-                aria-hidden={i !== idx}
-              >
-                <p data-fade className="mb-3 flex items-center gap-3 text-[11px] sm:mb-4 sm:text-[11px] lg:mb-8 font-bold uppercase tracking-[0.24em] sm:tracking-[0.3em] text-gold">
-                  <span className="h-px w-8 bg-primary" /> {s.kicker}
-                </p>
-                <h1 data-headline aria-label={s.lines.join(" ")} className="font-display space-y-[0.26em] sm:space-y-[0.16em] text-[13vw] leading-[0.86] sm:text-[12vw] sm:leading-[0.88] lg:leading-[0.9] lg:text-[min(6.6vw,11svh)] xl:text-[min(108px,11svh)]">
-                  {s.lines.map((l, j) => (
-                    <span key={l} aria-hidden className="block overflow-hidden pb-[0.04em]">
-                      <HeadlineLine text={l} accent={j === s.lines.length - 1} />
-                    </span>
-                  ))}
-                </h1>
-                <p data-fade className="mt-3 text-[11px] font-semibold uppercase tracking-[0.18em] sm:mt-3 sm:text-xs sm:tracking-[0.22em] lg:mt-10 lg:text-sm text-ink-foreground/80">
-                  “{s.tag}”
-                </p>
-                <p data-fade className="mt-2 max-w-[340px] text-[14px] leading-snug sm:max-w-[420px] sm:mt-3 sm:text-[15px] sm:leading-relaxed lg:mt-5 lg:text-[15px] leading-relaxed text-ink-muted lg:text-base">
-                  {s.text}
-                </p>
+  return (
+    <div className="sac-hero-root">
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,300;1,400&display=swap" precedence="default" />
+      {curtain && (
+        <div className="sh-cur" aria-hidden>
+          <i className="a" />
+          <i className="b" />
+          <u>SAC</u>
+        </div>
+      )}
+      <div className="sh-track">
+        <section className="sh-hero" aria-roledescription="carousel" aria-label="Featured">
+          <h1 className="sh-sr">{s.a + s.e}</h1>
+          <div className="sh-stage">
+            {SL.map((sl, i) => (
+              <div key={`bg${i}`} ref={set(i, "bg")} aria-hidden className="bg" style={{ ...hid(i), ["--rm" as string]: sl.rm[0], ["--rm2" as string]: sl.rm[1], background: `radial-gradient(90% 95% at 50% 55%,${sl.bg})` }} />
+            ))}
+            {SL.map((sl, i) => (
+              <div key={`c${i}`} style={{ display: "contents" }}>
+                <div ref={set(i, "th")} aria-hidden className="th" style={hid(i)}>{THEMES[i]()}</div>
+                <div ref={set(i, "w")} aria-hidden className="w" style={{ ...hid(i), ["--z" as string]: sl.z }}>{sl.w}</div>
+                <div ref={set(i, "sh")} aria-hidden className="sh" style={{ ...hid(i), ["--fy" as string]: sl.fy }} />
+                <div ref={set(i, "fig")} className="fig" style={hid(i)}>
+                  <div ref={set(i, "gl")} aria-hidden className="gl" style={{ ["--g" as string]: sl.g }} />
+                  <img ref={set(i, "f")} className="f" src={sl.img} alt={i === active ? sl.alt : ""} aria-hidden={i !== active} loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "auto"} decoding="async" />
+                </div>
+              </div>
+            ))}
+            <div className="veil" aria-hidden />
+            {SL.map((sl, i) => (
+              <div key={`t${i}`} style={{ display: "contents" }}>
+                <div ref={set(i, "tl")} className="tl" aria-hidden style={{ ...hid(i), ["--ac" as string]: sl.ac }}>
+                  <div ref={set(i, "k")} className="k">{sl.k}</div>
+                  <div className="h1">
+                    {words(sl.a)} <em>{words(sl.e)}</em>
+                  </div>
+                </div>
+                <div ref={set(i, "tr")} className="tr" style={hid(i)}>
+                  <p className="pp">{sl.p}</p>
+                  <Link to="/events" tabIndex={i === active ? 0 : -1} className="sh-cta group inline-flex shrink-0 items-center gap-2 bg-primary px-4 py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-primary-foreground sm:gap-3 sm:px-6 sm:py-3.5 sm:tracking-[0.16em]">
+                    Explore events
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1 sm:h-4 sm:w-4" />
+                  </Link>
+                </div>
               </div>
             ))}
           </div>
-
-          {/* visual: athlete + spotlight as one group (mobile); desktop keeps section-anchored placement */}
-          <div className="relative my-3 min-h-[160px] flex-1 lg:static lg:m-0 lg:min-h-0 lg:flex-none">
-            <div className="absolute inset-y-0 right-0 aspect-[896/1152] max-w-full max-sm:right-auto max-sm:left-1/2 max-sm:-translate-x-1/2 lg:contents">
-              <div aria-hidden className="pointer-events-none absolute left-1/2 top-[48%] aspect-square w-[150%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-ink-border bg-[radial-gradient(circle,color-mix(in_oklab,var(--color-primary)_28%,transparent)_0%,transparent_62%)] lg:hidden" />
-              <div aria-hidden className="pointer-events-none absolute left-[6%] top-[8%] h-1.5 w-1.5 rounded-full bg-gold shadow-[0_0_18px_var(--color-gold)] lg:hidden" />
-              {slides.map((s, i) => (
-                <div
-                  key={s.kicker}
-                  ref={(el) => {
-                    imgs.current[i] = el;
-                  }}
-                  className="absolute inset-0 will-change-transform lg:inset-auto lg:bottom-0 lg:h-[min(calc(100svh_-_110px),60vw)] lg:right-[6%]"
-                  style={{ visibility: i === 0 ? "visible" : "hidden" }}
-                >
-                  <img
-                    src={s.img}
-                    alt={s.alt}
-                    width={896}
-                    height={1152}
-                    fetchPriority={i === 0 ? "high" : "auto"}
-                    className="h-full w-full object-contain object-bottom drop-shadow-[0_30px_60px_rgba(0,0,0,0.55)] lg:w-auto lg:max-w-none lg:object-right-bottom"
-                  />
-                </div>
-              ))}
-            </div>
+          <div className="sh-sp" aria-hidden>
+            {Array.from({ length: 9 }, (_, i) => (
+              <i key={i} style={{ left: `${8 + i * 10.5}%`, ["--t" as string]: `${14 + ((i * 7) % 9)}s`, ["--dl" as string]: `${-(i * 3.3)}s`, ["--dx" as string]: `${(i % 2 ? 1 : -1) * (20 + i * 6)}px` }} />
+            ))}
           </div>
-
-          {/* controls + CTA */}
-          <div className="relative z-10 flex flex-nowrap items-center gap-3 sm:gap-6 lg:mt-14 lg:mb-[max(1.5rem,4svh)] lg:gap-8">
-            <div className="flex items-center gap-2 sm:gap-3">
-              <button onClick={() => go(-1)} aria-label="Previous slide" className="grid h-10 w-10 sm:h-11 sm:w-11 place-items-center border border-ink-border lg:h-10 lg:w-10 bg-ink-foreground/5 transition-colors hover:border-primary hover:bg-primary">
-                <ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5" />
-              </button>
-              <p className="whitespace-nowrap px-0.5 font-display text-lg sm:px-1 sm:text-xl tabular-nums text-ink-foreground">
-                0{idx + 1} <span className="text-ink-muted">/ 03</span>
-              </p>
-              <button onClick={() => go(1)} aria-label="Next slide" className="grid h-10 w-10 sm:h-11 sm:w-11 place-items-center border border-ink-border lg:h-10 lg:w-10 bg-ink-foreground/5 transition-colors hover:border-primary hover:bg-primary">
-                <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5" />
-              </button>
-            </div>
-            <Link to="/events" className="group inline-flex shrink-0 items-center gap-2 bg-primary px-4 py-3 text-[11px] tracking-[0.12em] sm:py-3.5 sm:gap-3 sm:px-6 sm:text-[12px] font-bold lg:px-6 lg:py-3.5 lg:text-[12px] uppercase sm:tracking-[0.16em] text-primary-foreground">
-              Explore events
-              <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4 transition-transform group-hover:translate-x-1" />
-            </Link>
+          <div className="sh-tabs">
+            <button className="ar" aria-label="Previous" onClick={() => api.current.rel(-1)}>←</button>
+            {SL.map((sl, i) => (
+              <button key={sl.k} className={i === active ? "on" : ""} aria-pressed={i === active} onClick={() => api.current.goTo(i)}>{sl.k}</button>
+            ))}
+            <button className="ar" aria-label="Next" onClick={() => api.current.rel(1)}>→</button>
           </div>
-
-
-        </div>
-      </section>
-    </>
+          <div className="sh-hint" aria-hidden>SCROLL</div>
+        </section>
+      </div>
+    </div>
   );
 }
