@@ -75,7 +75,7 @@ export function Hero() {
   const refs = useRef<Partial<Record<keyof Layer, HTMLElement>>[]>(SL.map(() => ({})));
   const api = useRef<{ goTo: (i: number) => void; rel: (d: number) => void }>({ goTo: () => {}, rel: () => {} });
   const set = (i: number, key: keyof Layer) => (el: HTMLElement | null) => {
-    if (el) refs.current[i][key] = el;
+    if (el) refs.current[i]![key] = el;
   };
 
   useEffect(() => {
@@ -89,7 +89,7 @@ export function Hero() {
   }, []);
 
   useEffect(() => {
-    const L: Layer[] = refs.current.map((r) => ({ ...(r as Layer), wd: Array.from((r.tl as HTMLElement).querySelectorAll<HTMLElement>(".wd")) }));
+    const L: Layer[] = refs.current.map((r) => ({ ...(r as unknown as Layer), wd: Array.from((r.tl as HTMLElement).querySelectorAll<HTMLElement>(".wd")) }));
     const PER = matchMedia("(pointer:coarse)").matches ? 1.4 : 1;
     const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
     let vh = innerHeight, lw = innerWidth, settled = 0, touching = false, disp = 0, running = false, lastT = 0, cur = -1;
@@ -102,10 +102,10 @@ export function Hero() {
       const W = innerWidth, H = vh, m = W < 700 || W < vh ? 0.6 : 1, cx = W / 2, cy = H * 0.55, R = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy));
       const v = L.map((_, i) => (i ? clamp((pos - (i - 1) - 0.04) / 0.7, 0, 1) : 1));
       for (let i = 0; i < N; i++) {
-        const d = pos - i, ad = Math.abs(d), o = L[i], on = ad < 1, sg = d >= 0 ? 1 : -1;
-        const hide = i < N - 1 && v[i + 1] >= 1;
-        show(o.bg, !hide && v[i] > 0);
-        o.bg.style.clipPath = i === 0 || v[i] >= 1 ? "none" : `circle(${R * SS(v[i])}px at 50% 55%)`;
+        const d = pos - i, ad = Math.abs(d), o = L[i]!, on = ad < 1, sg = d >= 0 ? 1 : -1;
+        const hide = i < N - 1 && v[i + 1]! >= 1;
+        show(o.bg, !hide && v[i]! > 0);
+        o.bg.style.clipPath = i === 0 || v[i]! >= 1 ? "none" : `circle(${R * SS(v[i]!)}px at 50% 55%)`;
         [o.th, o.w, o.sh, o.fig, o.tl, o.tr].forEach((e) => show(e, on));
         o.tr.setAttribute("aria-hidden", String(Math.round(pos) !== i));
         if (!on) continue;
@@ -217,9 +217,9 @@ export function Hero() {
       step(dir);
     };
     let ty0 = 0, tx0 = 0, tdec = 0, thj = false;
-    const onTS = (e: TouchEvent) => { const t = e.touches[0]; ty0 = t.clientY; tx0 = t.clientX; tdec = 0; thj = false; touching = true; };
+    const onTS = (e: TouchEvent) => { const t = e.touches[0]!; ty0 = t.clientY; tx0 = t.clientX; tdec = 0; thj = false; touching = true; };
     const onTM = (e: TouchEvent) => {
-      const t = e.touches[0], dy = t.clientY - ty0, dx = t.clientX - tx0;
+      const t = e.touches[0]!, dy = t.clientY - ty0, dx = t.clientX - tx0;
       if (!tdec) {
         if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return;
         tdec = 1;
@@ -283,7 +283,7 @@ export function Hero() {
   }, []);
 
   const hid = (i: number) => ({ visibility: i === 0 ? ("visible" as const) : ("hidden" as const) });
-  const s = SL[active];
+  const s = SL[active]!;
 
   return (
     <div className="sac-hero-root">
@@ -304,7 +304,7 @@ export function Hero() {
             ))}
             {SL.map((sl, i) => (
               <div key={`c${i}`} style={{ display: "contents" }}>
-                <div ref={set(i, "th")} aria-hidden className="th" style={hid(i)}>{THEMES[i]()}</div>
+                <div ref={set(i, "th")} aria-hidden className="th" style={hid(i)}>{THEMES[i]!()}</div>
                 <div ref={set(i, "w")} aria-hidden className="w" style={{ ...hid(i), ["--z" as string]: sl.z }}>{sl.w}</div>
                 <div ref={set(i, "sh")} aria-hidden className="sh" style={{ ...hid(i), ["--fy" as string]: sl.fy }} />
                 <div ref={set(i, "fig")} className="fig" style={hid(i)}>
